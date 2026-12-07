@@ -18,10 +18,15 @@
  *     3. UE 2 (RNTI 3) -> SST 3: Cloud Gaming (~18 Mbps interactive stable, 1100 B)
  * - RL MAC Scheduler (NrRLMacSchedulerOfdma) with dynamic PRB quota slicing support
  * - E2 interface support (KPM v3.00, RC v3.01, CCC) with 1.0s telemetry periodicity
+ * - Traffic load: --trafficScale multiplies the three profiles; --rateEmbb, --rateUrllc and
+ *   --rateMiot (Mb/s) set the DL rate of one slice and override trafficScale for it. The URLLC
+ *   rate is the rate during the 0.5 s ON period (mean = rate / 2).
  * - Ex: ./ns3 run nori-testbed-scenario -- --simTime=0 --enableE2=True --ipE2TermRic= 
  */
 
 #include "ns3/E2-term-helper.h"
+
+#include <array>
 #include "ns3/antenna-module.h"
 #include "ns3/applications-module.h"
 #include "ns3/config-store.h"
@@ -43,6 +48,8 @@
 #include "ns3/point-to-point-helper.h"
 
 #include <csignal>
+#include <ctime>
+#include <unistd.h>
 #include <iomanip>
 #include <iostream>
 #include <map>
@@ -88,12 +95,46 @@ constexpr double kGnbHeightMeters = 10.0;
 constexpr double kUeDistanceMeters = 25.0;
 constexpr double kUeHeightMeters = 1.5;
 
+// Set by the signal handler and read by the simulation thread. A signal handler must only
+// use async-signal-safe calls: calling Simulator::Stop() (or std::cout) from it can deadlock
+// the realtime simulator, which holds an internal mutex while it runs events.
+volatile std::sig_atomic_t g_stopSignal = 0;
+struct timespec g_stopSignalTime = {0, 0};
+
 void
 SignalHandler(int signum)
 {
-    std::cout << "\n[SIGNAL " << signum
-              << "] Interrupt received. Stopping the simulation..." << std::endl;
-    Simulator::Stop(Seconds(0.0));
+    struct timespec now;
+    clock_gettime(CLOCK_MONOTONIC, &now); // async-signal-safe
+    if (g_stopSignal != 0)
+    {
+        // A second Ctrl+C at least 2 s after the first one leaves at once (the kernel
+        // closes the E2 association). Copies of the same interrupt that arrive together
+        // (timeout(1) and ./ns3 forward it to the process group) are ignored.
+        if (now.tv_sec - g_stopSignalTime.tv_sec >= 2)
+        {
+            _exit(128 + signum);
+        }
+        return;
+    }
+    g_stopSignalTime = now;
+    g_stopSignal = signum;
+    const char msg[] = "\n[SIGNAL] Interrupt received. Stopping the simulation "
+                       "(press Ctrl+C again to force exit)...\n";
+    ssize_t ignored = write(STDOUT_FILENO, msg, sizeof(msg) - 1);
+    (void)ignored;
+}
+
+/// Periodic event that stops the simulation from the simulation thread after a signal.
+void
+CheckStopSignal(Time period)
+{
+    if (g_stopSignal != 0)
+    {
+        Simulator::Stop();
+        return;
+    }
+    Simulator::Schedule(period, &CheckStopSignal, period);
 }
 } // namespace
 
@@ -318,6 +359,9 @@ main(int argc, char* argv[])
     double e2Periodicity = kE2PeriodicitySec;      // 1.0s (1000 ms)
     double statsInterval = 1.0;                    // FlowMonitor reporting interval
     double trafficScale = 1.0;                     // Multiplier for the DL rates of the profiles
+    double rateEmbb = 0.0;                         // Mb/s, SST 1; 0 = profile x trafficScale
+    double rateUrllc = 0.0;                        // Mb/s during ON, SST 2; 0 = profile x trafficScale
+    double rateMiot = 0.0;                         // Mb/s, SST 3; 0 = profile x trafficScale
 
     // =========================================================================
     // Command Line Flags (Simulation and Near-RT RIC Connection)
@@ -338,8 +382,21 @@ main(int argc, char* argv[])
     cmd.AddValue("trafficScale",
                  "Multiplier of the DL rate of the traffic profiles (1 = testbed profiles)",
                  trafficScale);
+    cmd.AddValue("rateEmbb",
+                 "DL rate of slice 1 (eMBB, video) in Mb/s; 0 = profile x trafficScale",
+                 rateEmbb);
+    cmd.AddValue("rateUrllc",
+                 "DL rate of slice 2 (URLLC, bursty) during the ON period in Mb/s (mean = rate/2); "
+                 "0 = profile x trafficScale",
+                 rateUrllc);
+    cmd.AddValue("rateMiot",
+                 "DL rate of slice 3 (MIoT, gaming) in Mb/s; 0 = profile x trafficScale",
+                 rateMiot);
     cmd.Parse(argc, argv);
     NS_ABORT_MSG_IF(trafficScale <= 0.0, "trafficScale must be positive");
+    NS_ABORT_MSG_IF(rateEmbb < 0.0 || rateUrllc < 0.0 || rateMiot < 0.0,
+                    "per-slice rates must be zero (default) or positive");
+    const std::array<double, 3> rateOverrideMbps = {rateEmbb, rateUrllc, rateMiot};
 
     if (enableRealtime || enableE2)
     {
@@ -561,7 +618,10 @@ main(int argc, char* argv[])
         Ipv4Address ueIp = ueIpIfaces.GetAddress(i);
         ueIpToIndex[ueIp] = i;
         const auto& prof = profiles[i];
-        const DataRate dataRate(static_cast<uint64_t>(prof.dataRateBps * trafficScale));
+        const double rateBps = (i < rateOverrideMbps.size() && rateOverrideMbps[i] > 0.0)
+                                   ? rateOverrideMbps[i] * 1e6
+                                   : prof.dataRateBps * trafficScale;
+        const DataRate dataRate(static_cast<uint64_t>(rateBps));
 
         // Dedicated DL bearer (LCID 4): E2Interface reads PDCP statistics from this LCID.
         NrQosFlow bearer(NrQosFlow::NGBR_LOW_LAT_EMBB);
@@ -640,6 +700,8 @@ main(int argc, char* argv[])
         NS_LOG_INFO("Starting continuous simulation (running until Ctrl+C)...");
     }
 
+    // Ctrl+C / SIGTERM are handled from the simulation thread (see SignalHandler)
+    Simulator::Schedule(Seconds(0), &CheckStopSignal, MilliSeconds(100));
     Simulator::Run();
 
     Simulator::Destroy();
