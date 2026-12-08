@@ -28,6 +28,9 @@ the nr (5G-LENA) `CHANGES.md`. User-visible features and fixed bugs are in
   (Time, default 10 s); `E2Termination::SetReconnectPolicy()`, `IsE2SetupDone()` and
   `GetAssociationEpoch()`; field `associationEpoch` of
   `E2Termination::RicSubscriptionRequest_rval_s`.
+- Options `--rateEmbb`, `--rateUrllc` and `--rateMiot` (Mb/s, default 0) of
+  `nori-testbed-scenario`: a value > 0 sets the DL rate of that slice and overrides
+  `--trafficScale` for it. The URLLC rate applies during the 0.5 s ON period.
 
 ### Changes to existing API
 

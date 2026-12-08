@@ -65,8 +65,12 @@ Traffic (UDP OnOff, downlink):
 
 Options: ``--simTime`` (0 = until Ctrl+C, default 10), ``--enableE2``,
 ``--enableRealtime`` (forced on with E2), ``--ipE2TermRic``, ``--ipE2TermRicPort``,
-``--statsInterval`` (period of the per-slice throughput printout, default 1 s) and
-``--trafficScale`` (multiplies the three rates, default 1).
+``--statsInterval`` (period of the per-slice throughput printout, default 1 s),
+``--trafficScale`` (multiplies the three rates, default 1) and ``--rateEmbb``,
+``--rateUrllc``, ``--rateMiot`` (DL rate of one slice in Mb/s; a value > 0 overrides
+``--trafficScale`` for that slice; the URLLC rate applies during the ON period, so the
+mean is half of it). The first Ctrl+C stops the simulation; a second one, at least 2 s
+later, exits at once.
 
 With the default traffic the cell is not loaded and PRB quotas have no visible effect.
 ``--trafficScale=5`` (150/50/90 Mb/s) saturates the cell.

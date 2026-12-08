@@ -2,8 +2,7 @@
 
 ## NORI v3.00 (ns-3.48, nr v5.1)
 
-Branch `fix/e2sm-rc-spec-slice-quota`, commits `bf3581a` to `edd98f6`, plus the
-documentation.
+Merged into `main` by pull requests #5 and #6 (branch `fix/e2sm-rc-spec-slice-quota`).
 
 ### Availability
 
@@ -19,7 +18,8 @@ documentation.
   parameters 1 to 13), with RIC Control Acknowledge and Failure.
 - RIC Control Acknowledge for E2SM-CCC controls.
 - `StartStagger` attribute and `nori-handover-scenario`.
-- `--trafficScale` option in `nori-testbed-scenario`.
+- `--trafficScale` option in `nori-testbed-scenario`, and `--rateEmbb`, `--rateUrllc` and
+  `--rateMiot` to set the DL rate of one slice.
 - User manual (Sphinx), API reference (Doxygen) and the `docs` GitHub Actions
   workflow.
 - `ci` GitHub Actions workflow (build of `libnori` and the examples, smoke test of the
@@ -28,6 +28,9 @@ documentation.
 
 ### Bugs fixed
 
+- Ctrl+C could hang `nori-testbed-scenario` in real time: the signal handler called
+  `Simulator::Stop()` and `std::cout`. The handler now sets a flag that the simulation
+  thread checks every 100 ms; a second Ctrl+C at least 2 s later exits at once.
 - KPM throughput and volumes were 0 when the traffic did not use LCID 4.
 - `RRU.PrbUsedDl` was the same for all UEs and assumed a fixed 139-PRB band.
 - The first KPM report, RC quotas and CCC subscriptions could be delayed (or never

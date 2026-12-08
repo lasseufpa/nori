@@ -154,6 +154,7 @@ Ready-made environments with ns-3, nr, NORI and sample xApps (**blueprints**) ar
 
 - **Manual** (Sphinx): <https://lasseufpa.github.io/nori/> · **API** (Doxygen): <https://lasseufpa.github.io/nori/api/>
 - **Changes**: [CHANGES.md](CHANGES.md) lists API and behavior changes; [RELEASE_NOTES.md](RELEASE_NOTES.md) lists features, fixes and known issues.
+- **Versions and releases**: [RELEASING.md](RELEASING.md) defines when a change is a major or minor version and the release checklist.
 
 <details>
 <summary><b>Build the documentation locally</b></summary>
