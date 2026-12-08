@@ -60,7 +60,10 @@ publishes the manual.
 
 ## Release checklist
 
-1. **Number.** Read the `Unreleased` sections and choose `vX.YY` with the rules above.
+1. **Number and coverage.** Read the `Unreleased` sections and choose `vX.YY` with the
+   rules above. The notes of a release cover every change since the previous tag: compare
+   them with `git log --no-merges nori-vPREV..main` and
+   `git diff --stat nori-vPREV main -- model helper examples`.
 2. **Release pull request** (branch `release/nori-vX.YY`) into `main`:
    - rename `## Unreleased` to `## NORI vX.YY (ns-3.NN, nr vA.B)` in `CHANGES.md` and
      `RELEASE_NOTES.md`;
